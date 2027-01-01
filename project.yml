@@ -1,0 +1,34 @@
+name: Zhixing
+options:
+  bundleIdPrefix: com.wangfmax
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+    MARKETING_VERSION: "2.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Zhixing:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Zhixing
+        excludes:
+          - "Resources/web-bundle/**"
+      - path: Zhixing/Resources/web-bundle
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wangfmax.zhixing
+        PRODUCT_NAME: Zhixing
+        INFOPLIST_FILE: Zhixing/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Manual
+        ENABLE_BITCODE: NO
