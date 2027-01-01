@@ -35,10 +35,11 @@ jobs:
       - name: Ensure AppIcon 1024x1024 PNG
         run: |
           python3 - <<'PY'
-          import pathlib, struct, zlib
+          import pathlib, struct, subprocess, zlib
           for iconset in pathlib.Path(".").rglob("AppIcon.appiconset"):
               out = iconset / "AppIcon-1024.png"
               if out.is_file() and out.stat().st_size > 100:
+                  subprocess.run(["sips", "-z", "1024", "1024", str(out), "--out", str(out)], check=False)
                   print("Using existing icon:", out)
                   continue
               w = h = 1024
