@@ -1,0 +1,12 @@
+{
+  "slug": "yuelv",
+  "appName": "月律",
+  "scheme": "yuelv",
+  "themeColor": "#d96578",
+  "channel": "adhoc",
+  "hotUpdateEnabled": true,
+  "feedbackFloating": true,
+  "feedbackBaseUrl": "https://123.57.24.43:28402",
+  "feedbackProject": "yuelv",
+  "hotUpdateBaseUrl": "https://123.57.24.43:28102"
+}
