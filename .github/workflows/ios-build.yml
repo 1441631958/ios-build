@@ -1,0 +1,114 @@
+name: iOS Cloud Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Marketing version (e.g. 2.1.0)"
+        required: false
+        default: "2.1.0"
+      build_number:
+        description: "Build number (integer)"
+        required: false
+        default: "1"
+      scheme:
+        description: "Xcode scheme name"
+        required: false
+        default: "Zhixing"
+      bundle_id:
+        description: "Bundle identifier"
+        required: false
+        default: "com.wangfmax.zhixing"
+      app_name:
+        description: "Artifact prefix"
+        required: false
+        default: "app"
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout app branch
+        uses: actions/checkout@v4
+
+      - name: Ensure AppIcon 1024x1024 PNG
+        run: |
+          python3 - <<'PY'
+          import pathlib, struct, subprocess, zlib
+          for iconset in pathlib.Path(".").rglob("AppIcon.appiconset"):
+              out = iconset / "AppIcon-1024.png"
+              if out.is_file() and out.stat().st_size > 100:
+                  subprocess.run(["sips", "-z", "1024", "1024", str(out), "--out", str(out)], check=False)
+                  print("Using existing icon:", out)
+                  continue
+              w = h = 1024
+              raw = b"".join(b"\x00" + (b"\x2f\x6f\xed" * w) for _ in range(h))
+              def chunk(tag, data):
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
+              out.write_bytes(png)
+              print("Generated fallback icon:", out)
+          PY
+
+      - name: Configure access to private Swift packages
+        env:
+          PACKAGE_KEY: ${{ secrets.APP_SHELL_DEPLOY_KEY }}
+          PACKAGE_HOST_KEYS: ${{ secrets.GITEE_KNOWN_HOSTS }}
+        run: |
+          if [[ -z "$PACKAGE_KEY" && -z "$PACKAGE_HOST_KEYS" ]]; then exit 0; fi
+          if [[ -z "$PACKAGE_KEY" || -z "$PACKAGE_HOST_KEYS" ]]; then
+            echo "Both APP_SHELL_DEPLOY_KEY and GITEE_KNOWN_HOSTS are required"
+            exit 1
+          fi
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$PACKAGE_HOST_KEYS" >> ~/.ssh/known_hosts
+          printf '%s\n' "$PACKAGE_KEY" > "$RUNNER_TEMP/gitee-package-key"
+          printf 'Host gitee.com\n  IdentityFile "%s"\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' "$RUNNER_TEMP/gitee-package-key" >> ~/.ssh/config
+
+      - name: Generate Xcode project via XcodeGen
+        run: |
+          if [[ -f project.yml ]]; then
+            brew install xcodegen
+            xcodegen generate
+          fi
+
+      - name: Build unsigned IPA
+        env:
+          VER_NAME: ${{ github.event.inputs.version_name || '2.1.0' }}
+          BUILD_NUM: ${{ github.event.inputs.build_number || github.run_number }}
+          SCHEME: ${{ github.event.inputs.scheme || 'Zhixing' }}
+          BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.wangfmax.zhixing' }}
+          APP_NAME: ${{ github.event.inputs.app_name || 'app' }}
+        run: |
+          PROJ=$(ls -d *.xcodeproj | head -n 1)
+          [[ -n "$PROJ" ]] || { echo "No .xcodeproj found" >&2; exit 1; }
+          echo "Building project=$PROJ scheme=$SCHEME version=$VER_NAME ($BUILD_NUM)"
+          mkdir -p build/Payload
+          xcodebuild build \
+            -project "$PROJ" \
+            -scmProvider system \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            MARKETING_VERSION="$VER_NAME" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUM" \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+          APP_PATH=$(ls -d build/DerivedData/Build/Products/Release-iphoneos/*.app | head -n 1)
+          [[ -d "$APP_PATH" ]] || { echo "Built .app not found" >&2; exit 1; }
+          cp -R "$APP_PATH" build/Payload/
+          OUT_IPA="${APP_NAME}-v${VER_NAME}-b${BUILD_NUM}-unsigned.ipa"
+          (cd build && zip -qr "$OUT_IPA" Payload)
+          ls -lh "build/$OUT_IPA"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: build/*.ipa
+          retention-days: 7
